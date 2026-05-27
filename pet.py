@@ -277,7 +277,10 @@ class Pet:
         self._transition(State.FALL)
 
     def _on_right_click(self, event):
+        from configurator import open_configurator
         menu = tk.Menu(self.window, tearoff=0)
+        menu.add_command(label="⚙  Ustawienia", command=lambda: open_configurator(self.window))
+        menu.add_separator()
         menu.add_command(label="Zamknij", command=self.window.destroy)
         try:
             menu.tk_popup(event.x_root, event.y_root)

@@ -1,0 +1,16 @@
+{
+  "window_size": 128,
+  "tick_ms": 33,
+  "gravity_px": 4,
+  "walk_speed_px": 2,
+  "climb_speed_px": 3,
+  "fall_terminal_px": 18,
+  "platform_snap_px": 10,
+  "climb_reach_px": 80,
+  "crossfade_frames": 6,
+  "behavior_interval_ms": 4000,
+  "walk_duration_ticks": 50,
+  "sit_chance": 0.30,
+  "min_platform_width": 150,
+  "platform_cache_ttl": 0.5
+}

@@ -105,6 +105,8 @@ if ($missing.Count -gt 0) {
 # 4. Uruchamianie
 # ---------------------------------------------------------------------------
 
+Write-Host ""
+Write-Host "   Aby edytowac ustawienia: python configurator.py" -ForegroundColor DarkGray
 Write-Step "Uruchamiam DesktopPet..."
 Write-Host "   Prawy przycisk myszy na pecie -> Zamknij`n" -ForegroundColor DarkGray
 
