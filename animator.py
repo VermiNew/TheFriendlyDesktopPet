@@ -1,9 +1,9 @@
 """
 animator.py — animation frame management with crossfade transitions.
 
-Supports two asset formats per state:
-  1. A single GIF file:   assets/<state>.gif
-  2. A PNG sequence:      assets/<state>/  (sorted alphabetically)
+Supports two asset formats per state (PNG takes priority):
+  1. PNG sequence:       assets/<state>/   (sorted alphabetically)  ← preferred
+  2. A single GIF file:  assets/<state>.gif                         ← fallback
 
 If neither is found, a simple coloured-circle placeholder is generated.
 
@@ -32,7 +32,6 @@ def _make_placeholder(n: int = 6) -> list[Image.Image]:
         img = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         m = 18
-        # Gentle bob
         bob = int(5 * abs((i / (n - 1)) * 2 - 1))
         d.ellipse(
             [m, m + bob, sz - m, sz - m + bob],
@@ -56,11 +55,12 @@ def _load_gif(path: Path) -> list[Image.Image]:
     return frames or _make_placeholder()
 
 
-def _load_folder(path: Path) -> list[Image.Image]:
+def _load_folder(path: Path) -> list[Image.Image] | None:
+    """Load sorted PNGs from a folder. Returns None if the folder is empty."""
     sz = (config.WINDOW_SIZE, config.WINDOW_SIZE)
     pngs = sorted(path.glob("*.png"))
     if not pngs:
-        return _make_placeholder()
+        return None
     return [
         Image.open(p).convert("RGBA").resize(sz, Image.LANCZOS)
         for p in pngs
@@ -68,11 +68,23 @@ def _load_folder(path: Path) -> list[Image.Image]:
 
 
 def load_frames(source: Path) -> list[Image.Image]:
-    """Load frames from a .gif file or a folder of PNGs."""
-    if source.is_file() and source.suffix.lower() == ".gif":
-        return _load_gif(source)
+    """
+    Load frames for a state.  Priority:
+      1. PNG folder  (assets/<state>/)       — preferred
+      2. GIF file    (assets/<state>.gif)    — fallback
+      3. Placeholder — if neither exists
+    """
+    # 1. PNG folder
     if source.is_dir():
-        return _load_folder(source)
+        frames = _load_folder(source)
+        if frames is not None:
+            return frames
+
+    # 2. GIF fallback (inferred from folder path sibling)
+    gif = source.parent / f"{source.name}.gif"
+    if gif.is_file():
+        return _load_gif(gif)
+
     return _make_placeholder()
 
 
@@ -98,9 +110,8 @@ class Animator:
         self._frames: dict[str, list[Image.Image]] = {}
 
         for state in self.STATES:
-            gif    = root / f"{state}.gif"
             folder = root / state
-            self._frames[state] = load_frames(gif if gif.exists() else folder)
+            self._frames[state] = load_frames(folder)
 
         self._state: str = "idle"
         self._idx:   int = 0
@@ -153,7 +164,7 @@ class Animator:
         prev       = self._idx
         self._idx  = (self._idx + 1) % len(frames)
         if self._idx == 0 and prev != 0:
-            self._looped = True          # completed one full loop
+            self._looped = True
 
         self._last = img
         return img
