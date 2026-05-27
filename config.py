@@ -13,6 +13,14 @@ next launch).
 import json
 from pathlib import Path
 
+# ---------------------------------------------------------------------------
+# App identity
+# ---------------------------------------------------------------------------
+
+APP_NAME    = "DesktopPet"
+APP_VERSION = "1.0.0"
+APP_AUTHOR  = "VermiNew"
+
 _CONFIG_PATH = Path(__file__).parent / "config.json"
 
 # ---------------------------------------------------------------------------

@@ -1,108 +1,130 @@
 """
 configurator.py — graphical configuration editor for DesktopPet.
 
-Run standalone:
-    python configurator.py
-
-Or open programmatically (e.g. from a right-click menu):
-    from configurator import open_configurator
-    open_configurator(parent_window)
-
-Layout
-------
-Scrollable window, settings grouped into labelled sections.
-Each field shows:
-  - Setting name (bold) + allowed range
-  - Input widget (Entry)
-  - One-line description in grey
-  - Inline error message in red (appears on bad input)
-
-Buttons: Przywróć domyślne · Zamknij · Zapisz
+Run standalone:   python configurator.py
+From right-click: from configurator import open_configurator
 """
 
 import json
 import tkinter as tk
-from tkinter import ttk, messagebox
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import config as _cfg_module
+import config as _cfg
 
 CONFIG_PATH = Path(__file__).parent / "config.json"
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Catppuccin Mocha palette
+# ─────────────────────────────────────────────────────────────────────────────
+C_BASE     = "#1e1e2e"
+C_MANTLE   = "#181825"
+C_CRUST    = "#11111b"
+C_SURFACE0 = "#313244"
+C_SURFACE1 = "#45475a"
+C_OVERLAY0 = "#6c7086"
+C_OVERLAY1 = "#7f849c"
+C_TEXT     = "#cdd6f4"
+C_SUBTEXT  = "#a6adc8"
+C_BLUE     = "#89b4fa"
+C_LAVENDER = "#b4befe"
+C_MAUVE    = "#cba6f7"
+C_GREEN    = "#a6e3a1"
+C_RED      = "#f38ba8"
+C_YELLOW   = "#f9e2af"
+C_PEACH    = "#fab387"
+C_TEAL     = "#94e2d5"
 
-# ---------------------------------------------------------------------------
+F_TITLE   = ("Segoe UI", 13, "bold")
+F_SECTION = ("Segoe UI", 10, "bold")
+F_LABEL   = ("Segoe UI", 10, "bold")
+F_BODY    = ("Segoe UI", 9)
+F_DIM     = ("Segoe UI", 9)
+F_BADGE   = ("Segoe UI", 8, "bold")
+F_MONO    = ("Consolas", 10)
+
+SECTION_ICON = {
+    "Okno i wydajność": "🖥",
+    "Fizyka":           "⚡",
+    "Animacja":         "🎞",
+    "Zachowanie":       "🎲",
+    "Detekcja platform":"🔍",
+}
+SECTION_COLOR = {
+    "Okno i wydajność": C_BLUE,
+    "Fizyka":           C_PEACH,
+    "Animacja":         C_MAUVE,
+    "Zachowanie":       C_GREEN,
+    "Detekcja platform":C_TEAL,
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Schema
-# ---------------------------------------------------------------------------
+# ─────────────────────────────────────────────────────────────────────────────
 
 @dataclass
 class Field:
     key:         str
     label:       str
-    type_:       type        # int or float
+    type_:       type
     min_:        float
     max_:        float
     default:     Any
+    step:        float
     description: str
     section:     str
 
 
 SCHEMA: list[Field] = [
-    # ── Okno i wydajność ────────────────────────────────────────────────
-    Field("window_size",  "Rozmiar okna",         int,   64,    512,   128,
-          "Rozmiar sprite'a w pikselach. Grafiki skalowane automatycznie.",
+    Field("window_size",  "Rozmiar okna",          int,   64,    512,   128,  8,
+          "Rozmiar sprite'a w px. Grafiki skalowane automatycznie.",
           "Okno i wydajność"),
-    Field("tick_ms",      "Interwał klatki (ms)",  int,   16,    200,   33,
-          "Czas między klatkami. 33 ms ≈ 30 FPS · 16 ms ≈ 60 FPS.",
+    Field("tick_ms",      "Interwał klatki",        int,   16,    200,   33,   1,
+          "Czas między klatkami animacji. 33 ms ≈ 30 FPS, 16 ms ≈ 60 FPS.",
           "Okno i wydajność"),
 
-    # ── Fizyka ──────────────────────────────────────────────────────────
-    Field("gravity_px",       "Grawitacja (px/klatkę)",    int,  1,  20,  4,
-          "Przyspieszenie grawitacyjne. Wyższe = szybciej spada.",
+    Field("gravity_px",       "Grawitacja",         int,   1,  20,  4,   1,
+          "Przyspieszenie grawitacyjne (px/klatkę). Wyższe = szybciej spada.",
           "Fizyka"),
-    Field("walk_speed_px",    "Prędkość chodzenia (px)",   int,  1,  15,  2,
-          "Liczba pikseli w poziomie na klatkę podczas chodzenia.",
+    Field("walk_speed_px",    "Prędkość chodzenia", int,   1,  15,  2,   1,
+          "Piksele w poziomie na klatkę podczas chodzenia.",
           "Fizyka"),
-    Field("climb_speed_px",   "Prędkość wspinaczki (px)",  int,  1,  15,  3,
-          "Liczba pikseli w górę na klatkę podczas wspinaczki na okno.",
+    Field("climb_speed_px",   "Prędkość wspinaczki",int,   1,  15,  3,   1,
+          "Piksele w górę na klatkę podczas wspinaczki na okno.",
           "Fizyka"),
-    Field("fall_terminal_px", "Maks. prędkość spadania",   int,  5,  50,  18,
+    Field("fall_terminal_px", "Maks. prędkość spadania", int, 5, 50, 18, 1,
           "Limit prędkości pionowej — pet nie spada szybciej niż ta wartość.",
           "Fizyka"),
-    Field("platform_snap_px", "Tolerancja platformy (px)", int,  2,  40,  10,
-          "Odległość od krawędzi okna, z której pet zatrzaskuje się na platformie.",
+    Field("platform_snap_px", "Tolerancja platformy", int, 2, 40, 10,  1,
+          "Odległość (px) od krawędzi platformy przy zatrzaskiwaniu.",
           "Fizyka"),
-    Field("climb_reach_px",   "Zasięg wspinaczki (px)",    int,  10, 300, 80,
-          "Maksymalna wysokość okna, na które pet zdecyduje się wspiąć.",
+    Field("climb_reach_px",   "Zasięg wspinaczki",  int,  10, 300, 80,  5,
+          "Maksymalna wysokość okna (px), na które pet się wspina.",
           "Fizyka"),
 
-    # ── Animacja ────────────────────────────────────────────────────────
-    Field("crossfade_frames", "Klatki crossfade", int, 0, 30, 6,
-          "Liczba klatek blendowania między stanami. 0 = brak przejścia.",
+    Field("crossfade_frames", "Klatki crossfade",   int,   0,  30,  6,   1,
+          "Klatki blendowania między stanami animacji. 0 = brak przejścia.",
           "Animacja"),
 
-    # ── Zachowanie ──────────────────────────────────────────────────────
-    Field("behavior_interval_ms", "Interwał zachowań (ms)", int,   500,  20000, 4000,
-          "Co ile milisekund losowane jest nowe zachowanie (idle / walk / sit).",
+    Field("behavior_interval_ms", "Interwał zachowań", int, 500, 20000, 4000, 100,
+          "Co ile ms losowane jest nowe zachowanie (idle / walk / sit).",
           "Zachowanie"),
-    Field("walk_duration_ticks",  "Czas chodzenia (klatki)", int,   5,    300,   50,
-          "Ile klatek trwa jedna sekwencja chodzenia przed zatrzymaniem.",
+    Field("walk_duration_ticks",  "Czas chodzenia",    int,   5,  300,  50,   5,
+          "Ile klatek trwa jedna sekwencja chodzenia.",
           "Zachowanie"),
-    Field("sit_chance",           "Szansa na siedzenie",     float, 0.0,  1.0,   0.30,
-          "Prawdopodobieństwo (0–1) siedzenia po wejściu na okno zamiast idle.",
+    Field("sit_chance",  "Szansa na siedzenie", float, 0.0, 1.0, 0.30, 0.05,
+          "Prawdopodobieństwo (0–1) siedzenia po wejściu na okno.",
           "Zachowanie"),
 
-    # ── Detekcja platform ───────────────────────────────────────────────
-    Field("min_platform_width", "Min. szerokość platformy (px)", int,   50,  2000, 150,
+    Field("min_platform_width", "Min. szerokość platformy", int,  50, 2000, 150, 10,
           "Okna węższe niż ta wartość są ignorowane jako platformy.",
           "Detekcja platform"),
-    Field("platform_cache_ttl", "Odświeżanie okien (s)",         float, 0.1, 10.0, 0.5,
-          "Co ile sekund aktualizowana jest lista okien (niżej = dokładniej, więcej CPU).",
+    Field("platform_cache_ttl", "Odświeżanie okien (s)", float, 0.1, 10.0, 0.5, 0.1,
+          "Co ile sekund aktualizowana jest lista widocznych okien.",
           "Detekcja platform"),
 ]
 
-# Group fields by section in order of first appearance
 _SECTIONS: list[str] = []
 _BY_SECTION: dict[str, list[Field]] = {}
 for _f in SCHEMA:
@@ -112,395 +134,442 @@ for _f in SCHEMA:
     _BY_SECTION[_f.section].append(_f)
 
 
-# ---------------------------------------------------------------------------
-# Colours & fonts (plain tkinter — no theme dependency)
-# ---------------------------------------------------------------------------
+# ─────────────────────────────────────────────────────────────────────────────
+# Helpers
+# ─────────────────────────────────────────────────────────────────────────────
 
-BG           = "#1e1e2e"
-BG_SECTION   = "#27273a"
-BG_ENTRY     = "#313145"
-BG_ENTRY_ERR = "#4a1e2a"
-FG           = "#cdd6f4"
-FG_DIM       = "#6c7086"
-FG_ERR       = "#f38ba8"
-FG_OK        = "#a6e3a1"
-ACCENT       = "#89b4fa"
-BORDER       = "#45475a"
-
-FONT_BASE    = ("Segoe UI", 10)
-FONT_BOLD    = ("Segoe UI", 10, "bold")
-FONT_SMALL   = ("Segoe UI", 9)
-FONT_SECTION = ("Segoe UI", 11, "bold")
-FONT_TITLE   = ("Segoe UI", 14, "bold")
+def _btn(parent, text, cmd, bg, fg, hover_bg, font=F_BODY, padx=10, pady=5):
+    """Flat button with mouse-over colour change."""
+    b = tk.Button(
+        parent, text=text, command=cmd,
+        font=font, bg=bg, fg=fg,
+        activebackground=hover_bg, activeforeground=fg,
+        relief="flat", bd=0, padx=padx, pady=pady,
+        cursor="hand2",
+    )
+    b.bind("<Enter>", lambda _: b.config(bg=hover_bg))
+    b.bind("<Leave>", lambda _: b.config(bg=bg))
+    return b
 
 
-# ---------------------------------------------------------------------------
-# Scrollable frame helper
-# ---------------------------------------------------------------------------
+# ─────────────────────────────────────────────────────────────────────────────
+# Stepper widget  [−]  [ value ]  [+]
+# ─────────────────────────────────────────────────────────────────────────────
 
-class _ScrollFrame(tk.Frame):
-    """A Frame with a vertical scrollbar and mouse-wheel support."""
+class _Stepper(tk.Frame):
+    def __init__(self, parent, field: Field):
+        super().__init__(parent, bg=C_SURFACE0)
+        self._f   = field
+        self._var = tk.StringVar()
 
-    def __init__(self, parent, **kw):
-        super().__init__(parent, bg=BG, **kw)
-
-        self._canvas = tk.Canvas(self, bg=BG, highlightthickness=0, bd=0)
-        self._scrollbar = tk.Scrollbar(
-            self, orient="vertical", command=self._canvas.yview
+        # Decrement button
+        self._btn_dec = tk.Button(
+            self, text="−", font=("Segoe UI", 11, "bold"),
+            bg=C_SURFACE1, fg=C_SUBTEXT, relief="flat", bd=0,
+            padx=8, pady=2, cursor="hand2",
+            command=self._dec,
+            activebackground=C_OVERLAY0, activeforeground=C_TEXT,
         )
-        self._canvas.configure(yscrollcommand=self._scrollbar.set)
+        self._btn_dec.pack(side="left")
 
-        self._scrollbar.pack(side="right", fill="y")
-        self._canvas.pack(side="left",  fill="both", expand=True)
-
-        self.inner = tk.Frame(self._canvas, bg=BG)
-        self._win_id = self._canvas.create_window(
-            (0, 0), window=self.inner, anchor="nw"
+        # Entry
+        self._entry = tk.Entry(
+            self, textvariable=self._var,
+            font=F_MONO, width=7,
+            bg=C_SURFACE0, fg=C_TEXT,
+            insertbackground=C_TEXT,
+            relief="flat", bd=0,
+            highlightthickness=0,
+            justify="center",
         )
+        self._entry.pack(side="left", padx=2)
 
-        self.inner.bind("<Configure>", self._on_inner_configure)
-        self._canvas.bind("<Configure>", self._on_canvas_configure)
+        # Increment button
+        self._btn_inc = tk.Button(
+            self, text="+", font=("Segoe UI", 11, "bold"),
+            bg=C_SURFACE1, fg=C_SUBTEXT, relief="flat", bd=0,
+            padx=8, pady=2, cursor="hand2",
+            command=self._inc,
+            activebackground=C_OVERLAY0, activeforeground=C_TEXT,
+        )
+        self._btn_inc.pack(side="left")
 
-        # Mouse-wheel scrolling
-        for widget in (self._canvas, self.inner):
-            widget.bind("<MouseWheel>",     self._on_mousewheel)
-            widget.bind("<Button-4>",       self._on_mousewheel)
-            widget.bind("<Button-5>",       self._on_mousewheel)
+        # Error label (shown below the stepper by the field builder)
+        self.err_var = tk.StringVar()
 
-    def _on_inner_configure(self, _event):
-        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+        # Outline frame (drawn via Canvas trick — just a highlight border)
+        self.config(highlightthickness=1, highlightbackground=C_SURFACE1)
 
-    def _on_canvas_configure(self, event):
-        self._canvas.itemconfig(self._win_id, width=event.width)
+        self._var.trace_add("write", self._on_change)
+        self._entry.bind("<FocusIn>",  lambda _: self._set_border(C_BLUE))
+        self._entry.bind("<FocusOut>", lambda _: self._set_border(C_SURFACE1))
 
-    def _on_mousewheel(self, event):
-        if event.num == 4:
-            self._canvas.yview_scroll(-1, "units")
-        elif event.num == 5:
-            self._canvas.yview_scroll(1, "units")
+    # ── value access ─────────────────────────────────────────────────────
+
+    def get_raw(self) -> str:
+        return self._var.get().strip()
+
+    def set_value(self, v: Any):
+        if self._f.type_ is float:
+            self._var.set(f"{v:.4g}")
         else:
-            self._canvas.yview_scroll(int(-event.delta / 120), "units")
+            self._var.set(str(v))
 
+    # ── stepper buttons ───────────────────────────────────────────────────
 
-# ---------------------------------------------------------------------------
-# Configurator window
-# ---------------------------------------------------------------------------
+    def _parse(self) -> float | None:
+        try:
+            return float(self._var.get())
+        except ValueError:
+            return None
 
-class Configurator(tk.Toplevel):
-    """
-    Settings editor window.
-    Can be used standalone (Tk root) or as a child of an existing Tk window.
-    """
+    def _inc(self):
+        v = self._parse()
+        if v is None:
+            return
+        new = min(v + self._f.step, self._f.max_)
+        self.set_value(int(new) if self._f.type_ is int else new)
 
-    def __init__(self, master=None):
-        super().__init__(master)
-        self.title("Ustawienia — DesktopPet")
-        self.resizable(True, True)
-        self.minsize(460, 500)
-        self.configure(bg=BG)
+    def _dec(self):
+        v = self._parse()
+        if v is None:
+            return
+        new = max(v - self._f.step, self._f.min_)
+        self.set_value(int(new) if self._f.type_ is int else new)
 
-        # Current values (StringVar per field)
-        self._vars: dict[str, tk.StringVar] = {}
-        # Error labels per field
-        self._err_labels: dict[str, tk.Label] = {}
-        # Entry widgets (to change bg on error)
-        self._entries: dict[str, tk.Entry] = {}
+    # ── validation feedback ───────────────────────────────────────────────
 
-        self._build_ui()
-        self._load_values()
+    def _on_change(self, *_):
+        raw = self._var.get().strip()
+        if not raw:
+            self._set_err("Pole nie może być puste.")
+            return
+        try:
+            v = int(float(raw)) if self._f.type_ is int else float(raw)
+        except ValueError:
+            kind = "całkowita" if self._f.type_ is int else "dziesiętna"
+            self._set_err(f"Oczekiwana liczba {kind}.")
+            return
+        if v < self._f.min_:
+            self._set_err(f"Min: {'%g' % self._f.min_}")
+            return
+        if v > self._f.max_:
+            self._set_err(f"Max: {'%g' % self._f.max_}")
+            return
+        self._clear_err()
 
-        # Center on screen
-        self.update_idletasks()
-        w, h = self.winfo_width(), self.winfo_height()
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        self.geometry(f"{w}x{h}+{(sw - w) // 2}+{(sh - h) // 2}")
+    def _set_err(self, msg: str):
+        self.err_var.set(f"✗  {msg}")
+        self._set_border(C_RED)
+        self._entry.config(bg="#3a2030")
 
-    # ──────────────────────────────────────────────────────────────────
-    # UI construction
-    # ──────────────────────────────────────────────────────────────────
+    def _clear_err(self):
+        self.err_var.set("")
+        self._set_border(C_SURFACE1)
+        self._entry.config(bg=C_SURFACE0)
 
-    def _build_ui(self):
-        # Title bar
-        title_bar = tk.Frame(self, bg=BG, pady=12)
-        title_bar.pack(fill="x", padx=20)
-        tk.Label(
-            title_bar, text="⚙  Ustawienia DesktopPet",
-            font=FONT_TITLE, bg=BG, fg=ACCENT,
-        ).pack(side="left")
+    def _set_border(self, colour: str):
+        self.config(highlightbackground=colour)
 
-        tk.Label(
-            title_bar,
-            text="Edytuj config.json",
-            font=FONT_SMALL, bg=BG, fg=FG_DIM,
-        ).pack(side="right", pady=4)
+    # ── validation result ─────────────────────────────────────────────────
 
-        # Separator
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x")
-
-        # Scrollable content
-        scroll = _ScrollFrame(self)
-        scroll.pack(fill="both", expand=True, padx=0, pady=0)
-        content = scroll.inner
-
-        for section in _SECTIONS:
-            self._build_section(content, section, _BY_SECTION[section])
-
-        # Bottom bar
-        tk.Frame(self, bg=BORDER, height=1).pack(fill="x")
-        self._build_bottom_bar()
-
-    def _build_section(self, parent: tk.Frame, title: str, fields: list[Field]):
-        frame = tk.Frame(parent, bg=BG_SECTION, bd=0)
-        frame.pack(fill="x", padx=16, pady=(12, 0))
-
-        # Section header
-        tk.Label(
-            frame, text=title,
-            font=FONT_SECTION, bg=BG_SECTION, fg=ACCENT,
-            padx=12, pady=8, anchor="w",
-        ).pack(fill="x")
-
-        tk.Frame(frame, bg=BORDER, height=1).pack(fill="x", padx=12)
-
-        for field in fields:
-            self._build_field(frame, field)
-
-        # Bottom padding
-        tk.Frame(frame, bg=BG_SECTION, height=8).pack()
-
-    def _build_field(self, parent: tk.Frame, field: Field):
-        row = tk.Frame(parent, bg=BG_SECTION)
-        row.pack(fill="x", padx=12, pady=(10, 0))
-
-        # ── Top line: name + range hint ──────────────────────────────
-        top = tk.Frame(row, bg=BG_SECTION)
-        top.pack(fill="x")
-
-        tk.Label(
-            top, text=field.label,
-            font=FONT_BOLD, bg=BG_SECTION, fg=FG, anchor="w",
-        ).pack(side="left")
-
-        range_text = (
-            f"  [{field.min_} – {field.max_}]"
-            if field.type_ is int
-            else f"  [{field.min_:.1f} – {field.max_:.1f}]"
-        )
-        tk.Label(
-            top, text=range_text,
-            font=FONT_SMALL, bg=BG_SECTION, fg=FG_DIM, anchor="w",
-        ).pack(side="left", pady=1)
-
-        # ── Entry ────────────────────────────────────────────────────
-        var = tk.StringVar()
-        self._vars[field.key] = var
-
-        entry = tk.Entry(
-            row,
-            textvariable=var,
-            font=FONT_BASE,
-            bg=BG_ENTRY, fg=FG,
-            insertbackground=FG,
-            relief="flat",
-            bd=0,
-            highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=ACCENT,
-            width=18,
-        )
-        entry.pack(anchor="w", pady=(4, 0))
-        self._entries[field.key] = entry
-
-        # ── Description ──────────────────────────────────────────────
-        tk.Label(
-            row, text=field.description,
-            font=FONT_SMALL, bg=BG_SECTION, fg=FG_DIM,
-            anchor="w", justify="left", wraplength=380,
-        ).pack(anchor="w", pady=(2, 0))
-
-        # ── Error label (hidden until needed) ────────────────────────
-        err = tk.Label(
-            row, text="",
-            font=FONT_SMALL, bg=BG_SECTION, fg=FG_ERR,
-            anchor="w",
-        )
-        err.pack(anchor="w")
-        self._err_labels[field.key] = err
-
-        # Live validation
-        var.trace_add("write", lambda *_, k=field.key: self._validate_field(k))
-
-    def _build_bottom_bar(self):
-        bar = tk.Frame(self, bg=BG, pady=10)
-        bar.pack(fill="x", padx=16)
-
-        # Left side — reset
-        tk.Button(
-            bar, text="↺  Przywróć domyślne",
-            font=FONT_BASE, bg=BG_SECTION, fg=FG_DIM,
-            activebackground=BORDER, activeforeground=FG,
-            relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
-            command=self._reset_defaults,
-        ).pack(side="left")
-
-        # Right side — close + save
-        tk.Button(
-            bar, text="Zamknij",
-            font=FONT_BASE, bg=BG_SECTION, fg=FG_DIM,
-            activebackground=BORDER, activeforeground=FG,
-            relief="flat", bd=0, padx=12, pady=6, cursor="hand2",
-            command=self.destroy,
-        ).pack(side="right", padx=(8, 0))
-
-        tk.Button(
-            bar, text="  Zapisz  ",
-            font=FONT_BOLD, bg=ACCENT, fg=BG,
-            activebackground="#74a8e8", activeforeground=BG,
-            relief="flat", bd=0, padx=16, pady=6, cursor="hand2",
-            command=self._save,
-        ).pack(side="right")
-
-    # ──────────────────────────────────────────────────────────────────
-    # Load / validate / save
-    # ──────────────────────────────────────────────────────────────────
-
-    def _load_values(self):
-        """Populate entries from config.json (with defaults fallback)."""
-        current: dict = {}
-        if CONFIG_PATH.exists():
-            try:
-                with CONFIG_PATH.open(encoding="utf-8") as f:
-                    current = json.load(f)
-            except Exception:
-                pass
-
-        for field in SCHEMA:
-            raw = current.get(field.key, field.default)
-            if field.type_ is float:
-                self._vars[field.key].set(f"{raw:.4g}")
-            else:
-                self._vars[field.key].set(str(raw))
-
-    def _validate_field(self, key: str) -> tuple[bool, Any]:
-        """
-        Validate a single field.
-        Returns (is_valid, parsed_value).
-        Shows/hides the inline error label and colours the entry accordingly.
-        """
-        field = next(f for f in SCHEMA if f.key == key)
-        raw   = self._vars[key].get().strip()
-        entry = self._entries[key]
-        err   = self._err_labels[key]
-
-        def _fail(msg: str):
-            err.config(text=f"✗  {msg}")
-            entry.config(highlightbackground=FG_ERR, bg=BG_ENTRY_ERR)
+    def validate(self) -> tuple[bool, Any]:
+        self._on_change()
+        if self.err_var.get():
+            return False, None
+        raw = self._var.get().strip()
+        try:
+            v = int(float(raw)) if self._f.type_ is int else float(raw)
+            return True, v
+        except ValueError:
             return False, None
 
-        def _ok(value):
-            err.config(text="")
-            entry.config(highlightbackground=BORDER, bg=BG_ENTRY)
-            return True, value
 
-        if not raw:
-            return _fail("Pole nie może być puste.")
+# ─────────────────────────────────────────────────────────────────────────────
+# Scrollable frame
+# ─────────────────────────────────────────────────────────────────────────────
 
-        # Parse
+class _ScrollFrame(tk.Frame):
+    def __init__(self, parent):
+        super().__init__(parent, bg=C_BASE)
+        canvas = tk.Canvas(self, bg=C_BASE, highlightthickness=0, bd=0)
+        sb     = tk.Scrollbar(self, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(canvas, bg=C_BASE)
+        win = canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>",
+                        lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>",
+                    lambda e: canvas.itemconfig(win, width=e.width))
+        for w in (canvas, self.inner):
+            w.bind("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta/120), "units"))
+            w.bind("<Button-4>",   lambda _: canvas.yview_scroll(-1, "units"))
+            w.bind("<Button-5>",   lambda _: canvas.yview_scroll(1,  "units"))
+        self._canvas = canvas
+
+    def scroll_top(self):
+        self._canvas.yview_moveto(0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Toast notification
+# ─────────────────────────────────────────────────────────────────────────────
+
+class _Toast(tk.Toplevel):
+    """Small floating notification that fades out after a delay."""
+
+    def __init__(self, parent, message: str, colour: str = C_GREEN):
+        super().__init__(parent)
+        self.overrideredirect(True)
+        self.wm_attributes("-topmost", True)
+        self.configure(bg=colour)
+        tk.Label(
+            self, text=message,
+            font=("Segoe UI", 10, "bold"),
+            bg=colour, fg=C_BASE,
+            padx=20, pady=10,
+        ).pack()
+        self.update_idletasks()
+        pw = parent.winfo_rootx()
+        py = parent.winfo_rooty()
+        ph = parent.winfo_height()
+        tw = self.winfo_width()
+        self.geometry(f"+{pw + 20}+{py + ph - self.winfo_height() - 20}")
+        self.after(1800, self._fade)
+
+    def _fade(self):
         try:
-            if field.type_ is int:
-                # Accept "4.0" gracefully
-                parsed = int(float(raw))
+            alpha = self.wm_attributes("-alpha")
+            if alpha > 0.05:
+                self.wm_attributes("-alpha", alpha - 0.08)
+                self.after(30, self._fade)
             else:
-                parsed = float(raw)
-        except ValueError:
-            typ_name = "całkowita" if field.type_ is int else "dziesiętna"
-            return _fail(f"Oczekiwana liczba {typ_name}.")
+                self.destroy()
+        except Exception:
+            pass
 
-        # Range
-        if parsed < field.min_:
-            return _fail(
-                f"Minimalna wartość to "
-                f"{'%g' % field.min_}."
-            )
-        if parsed > field.max_:
-            return _fail(
-                f"Maksymalna wartość to "
-                f"{'%g' % field.max_}."
-            )
 
-        return _ok(parsed)
+# ─────────────────────────────────────────────────────────────────────────────
+# Main configurator window
+# ─────────────────────────────────────────────────────────────────────────────
+
+class Configurator(tk.Toplevel):
+    def __init__(self, master=None):
+        super().__init__(master)
+        self.title(f"{_cfg.APP_NAME} — Ustawienia")
+        self.resizable(True, True)
+        self.minsize(520, 560)
+        self.configure(bg=C_BASE)
+
+        self._steppers: dict[str, _Stepper] = {}
+        self._build()
+        self._load()
+
+        self.update_idletasks()
+        w = self.winfo_width()
+        h = self.winfo_height()
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        self.geometry(f"{w}x{h}+{(sw-w)//2}+{(sh-h)//2}")
+
+    # ─────────────────────────────────────────────────────────────────────
+    # Build
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _build(self):
+        self._build_header()
+        tk.Frame(self, bg=C_CRUST, height=1).pack(fill="x")
+        self._scroll = _ScrollFrame(self)
+        self._scroll.pack(fill="both", expand=True)
+        for section in _SECTIONS:
+            self._build_section(self._scroll.inner, section)
+        tk.Frame(self._scroll.inner, height=12, bg=C_BASE).pack()
+        tk.Frame(self, bg=C_CRUST, height=1).pack(fill="x")
+        self._build_footer()
+
+    # ── Header ───────────────────────────────────────────────────────────
+
+    def _build_header(self):
+        bar = tk.Frame(self, bg=C_MANTLE, pady=0)
+        bar.pack(fill="x")
+
+        left = tk.Frame(bar, bg=C_MANTLE)
+        left.pack(side="left", padx=18, pady=14)
+
+        tk.Label(left, text=f"⚙  {_cfg.APP_NAME}",
+                 font=F_TITLE, bg=C_MANTLE, fg=C_TEXT).pack(side="left")
+
+        tk.Label(left, text="  Ustawienia",
+                 font=("Segoe UI", 13), bg=C_MANTLE, fg=C_OVERLAY0).pack(side="left")
+
+        # Version badge — right side
+        badge = tk.Frame(bar, bg=C_SURFACE0, padx=8, pady=3)
+        badge.pack(side="right", padx=18, pady=14)
+        tk.Label(badge, text=f"v{_cfg.APP_VERSION}",
+                 font=F_BADGE, bg=C_SURFACE0, fg=C_BLUE).pack()
+
+        # Author dim
+        tk.Label(bar, text=_cfg.APP_AUTHOR,
+                 font=F_DIM, bg=C_MANTLE, fg=C_OVERLAY0).pack(side="right", padx=(0, 8), pady=14)
+
+    # ── Section card ─────────────────────────────────────────────────────
+
+    def _build_section(self, parent: tk.Frame, section: str):
+        icon  = SECTION_ICON.get(section, "•")
+        color = SECTION_COLOR.get(section, C_BLUE)
+        fields = _BY_SECTION[section]
+
+        outer = tk.Frame(parent, bg=C_BASE)
+        outer.pack(fill="x", padx=16, pady=(14, 0))
+
+        # Card with left accent border
+        card = tk.Frame(outer, bg=C_SURFACE0)
+        card.pack(fill="x")
+
+        accent = tk.Frame(card, bg=color, width=3)
+        accent.pack(side="left", fill="y")
+
+        body = tk.Frame(card, bg=C_SURFACE0)
+        body.pack(side="left", fill="both", expand=True)
+
+        # Section title row
+        hdr = tk.Frame(body, bg=C_SURFACE0)
+        hdr.pack(fill="x", padx=14, pady=(10, 6))
+        tk.Label(hdr, text=f"{icon}  {section}",
+                 font=F_SECTION, bg=C_SURFACE0, fg=color).pack(side="left")
+
+        tk.Frame(body, bg=C_SURFACE1, height=1).pack(fill="x", padx=14)
+
+        for f in fields:
+            self._build_field(body, f)
+
+        tk.Frame(body, height=8, bg=C_SURFACE0).pack()
+
+    # ── Field row (two columns) ───────────────────────────────────────────
+
+    def _build_field(self, parent: tk.Frame, f: Field):
+        row = tk.Frame(parent, bg=C_SURFACE0)
+        row.pack(fill="x", padx=14, pady=(10, 0))
+        row.columnconfigure(0, weight=1)
+        row.columnconfigure(1, weight=0)
+
+        # Left: label + description
+        info = tk.Frame(row, bg=C_SURFACE0)
+        info.grid(row=0, column=0, sticky="w", padx=(0, 16))
+
+        range_txt = (
+            f"  {f.min_}–{f.max_}"
+            if f.type_ is int
+            else f"  {f.min_:.2g}–{f.max_:.2g}"
+        )
+        lbl_frame = tk.Frame(info, bg=C_SURFACE0)
+        lbl_frame.pack(anchor="w")
+        tk.Label(lbl_frame, text=f.label,
+                 font=F_LABEL, bg=C_SURFACE0, fg=C_TEXT).pack(side="left")
+        tk.Label(lbl_frame, text=range_txt,
+                 font=F_DIM, bg=C_SURFACE0, fg=C_OVERLAY0).pack(side="left", pady=1)
+
+        tk.Label(info, text=f.description,
+                 font=F_DIM, bg=C_SURFACE0, fg=C_OVERLAY1,
+                 anchor="w", justify="left", wraplength=300).pack(anchor="w")
+
+        # Right: stepper
+        stepper = _Stepper(row, f)
+        stepper.grid(row=0, column=1, sticky="e")
+        self._steppers[f.key] = stepper
+
+        # Error label (spans both columns, below)
+        err_row = tk.Frame(parent, bg=C_SURFACE0)
+        err_row.pack(fill="x", padx=14)
+        tk.Label(err_row, textvariable=stepper.err_var,
+                 font=F_DIM, bg=C_SURFACE0, fg=C_RED, anchor="w").pack(anchor="w")
+
+        # Propagate mousewheel from stepper children to scroll
+        def _bind_scroll(widget):
+            widget.bind("<MouseWheel>",
+                lambda e, sf=self._scroll: sf._canvas.yview_scroll(int(-e.delta/120), "units"))
+            for child in widget.winfo_children():
+                _bind_scroll(child)
+
+        row.after(50, lambda w=row: _bind_scroll(w))
+
+    # ── Footer ────────────────────────────────────────────────────────────
+
+    def _build_footer(self):
+        bar = tk.Frame(self, bg=C_MANTLE, pady=10)
+        bar.pack(fill="x", padx=16)
+
+        _btn(bar, "↺  Przywróć domyślne", self._reset,
+             C_SURFACE0, C_OVERLAY1, C_SURFACE1).pack(side="left")
+
+        _btn(bar, "  Zapisz  ", self._save,
+             C_BLUE, C_CRUST, C_LAVENDER,
+             font=("Segoe UI", 10, "bold"), padx=18, pady=6).pack(side="right")
+
+        _btn(bar, "Zamknij", self.destroy,
+             C_SURFACE0, C_OVERLAY1, C_SURFACE1,
+             padx=14).pack(side="right", padx=(0, 8))
+
+    # ─────────────────────────────────────────────────────────────────────
+    # Data
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _load(self):
+        data: dict = {}
+        if CONFIG_PATH.exists():
+            try:
+                data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        for f in SCHEMA:
+            self._steppers[f.key].set_value(data.get(f.key, f.default))
 
     def _validate_all(self) -> tuple[bool, dict]:
-        """Validate every field. Returns (all_valid, {key: parsed_value})."""
-        all_ok  = True
-        results = {}
-        for field in SCHEMA:
-            ok, val = self._validate_field(field.key)
+        ok_all, out = True, {}
+        for f in SCHEMA:
+            ok, val = self._steppers[f.key].validate()
             if ok:
-                results[field.key] = val
+                out[f.key] = val
             else:
-                all_ok = False
-        return all_ok, results
+                ok_all = False
+        return ok_all, out
 
     def _save(self):
         ok, values = self._validate_all()
         if not ok:
-            messagebox.showwarning(
-                "Błędy walidacji",
-                "Popraw zaznaczone pola przed zapisaniem.",
-                parent=self,
-            )
+            _Toast(self, "✗  Popraw błędy przed zapisaniem", C_RED)
             return
-
         try:
-            with CONFIG_PATH.open("w", encoding="utf-8") as f:
-                json.dump(values, f, indent=2)
+            CONFIG_PATH.write_text(
+                json.dumps(values, indent=2), encoding="utf-8"
+            )
         except OSError as e:
-            messagebox.showerror("Błąd zapisu", str(e), parent=self)
+            _Toast(self, f"✗  Błąd zapisu: {e}", C_RED)
             return
+        _cfg.reload()
+        _Toast(self, "✓  Zapisano — zrestartuj peta", C_GREEN)
 
-        # Reload module-level constants so a running pet picks up changes
-        _cfg_module.reload()
-
-        messagebox.showinfo(
-            "Zapisano",
-            "Ustawienia zostały zapisane.\n"
-            "Zrestartuj peta, aby zmiany fizyki i okna weszły w życie.",
-            parent=self,
-        )
-
-    def _reset_defaults(self):
-        if not messagebox.askyesno(
-            "Przywróć domyślne",
-            "Zastąpić wszystkie wartości ustawieniami domyślnymi?",
-            parent=self,
-        ):
-            return
-        for field in SCHEMA:
-            if field.type_ is float:
-                self._vars[field.key].set(f"{field.default:.4g}")
-            else:
-                self._vars[field.key].set(str(field.default))
+    def _reset(self):
+        for f in SCHEMA:
+            self._steppers[f.key].set_value(f.default)
+        _Toast(self, "↺  Przywrócono wartości domyślne", C_YELLOW)
 
 
-# ---------------------------------------------------------------------------
-# Public helper
-# ---------------------------------------------------------------------------
+# ─────────────────────────────────────────────────────────────────────────────
+# Public helper + standalone entry point
+# ─────────────────────────────────────────────────────────────────────────────
 
 def open_configurator(parent: tk.Misc | None = None) -> Configurator:
-    """Open the configurator as a child window."""
     win = Configurator(master=parent)
     win.grab_set()
     return win
 
 
-# ---------------------------------------------------------------------------
-# Standalone entry point
-# ---------------------------------------------------------------------------
-
 if __name__ == "__main__":
     root = tk.Tk()
-    root.withdraw()          # hide the empty root window
+    root.withdraw()
     win = Configurator(root)
     win.protocol("WM_DELETE_WINDOW", root.destroy)
     root.mainloop()
