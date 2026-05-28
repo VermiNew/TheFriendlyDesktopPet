@@ -1,1 +1,2 @@
-Pillow>=10.0.0
+# Image loading, manipulation and sprite animation (PNG/GIF support)
+Pillow>=12.2.0
